@@ -52,8 +52,16 @@ jobs:
       - name: Generate kernel configuration
         run: |
           set -e
-          make O=out ARCH=arm64 LLVM=1 vendor/kona_perf_defconfig
+
+          DEFCONFIG="vendor/kona-perf_defconfig"
+
+          test -f "arch/arm64/configs/$DEFCONFIG"
+
+          make O=out ARCH=arm64 LLVM=1 "$DEFCONFIG"
           make O=out ARCH=arm64 LLVM=1 olddefconfig
+
+          echo "===== CONFIGURATION GENERATED ====="
+          grep -E 'CONFIG_(PID_NS|NET_NS|USER_NS|CGROUP_DEVICE|CGROUP_PIDS)=' out/.config
 
       - name: Check container options
         run: |
