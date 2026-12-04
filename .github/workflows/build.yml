@@ -1,0 +1,142 @@
+name: Build Mi 10T Pro Kernel
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build apollon (SM8250)
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          repository: LineageOS/android_kernel_xiaomi_sm8250
+          ref: lineage-23.2
+          fetch-depth: 1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc \
+            bison \
+            build-essential \
+            flex \
+            git \
+            libelf-dev \
+            libncurses-dev \
+            libssl-dev \
+            lld \
+            llvm \
+            clang \
+            python3 \
+            rsync
+
+      - name: Check defconfig
+        run: |
+          set -e
+          DEFCONFIG="arch/arm64/configs/vendor/kona_perf_defconfig"
+
+          if [ ! -f "$DEFCONFIG" ]; then
+            echo "::error::Defconfig not found: $DEFCONFIG"
+            echo "Available kona defconfigs:"
+            find arch/arm64/configs -type f -iname '*kona*' -print
+            exit 1
+          fi
+
+      - name: Generate kernel configuration
+        run: |
+          set -e
+          make O=out ARCH=arm64 LLVM=1 vendor/kona_perf_defconfig
+          make O=out ARCH=arm64 LLVM=1 olddefconfig
+
+      - name: Check container options
+        run: |
+          set -e
+          CONFIG="out/.config"
+
+          OPTIONS="
+          CONFIG_NAMESPACES
+          CONFIG_UTS_NS
+          CONFIG_IPC_NS
+          CONFIG_PID_NS
+          CONFIG_NET_NS
+          CONFIG_USER_NS
+          CONFIG_CGROUPS
+          CONFIG_CGROUP_DEVICE
+          CONFIG_CGROUP_PIDS
+          CONFIG_BRIDGE
+          CONFIG_BRIDGE_NETFILTER
+          CONFIG_NETFILTER
+          CONFIG_NETFILTER_XTABLES
+          CONFIG_NF_CONNTRACK
+          CONFIG_NF_NAT
+          CONFIG_NETFILTER_XT_TARGET_MASQUERADE
+          CONFIG_NETFILTER_XT_MATCH_ADDRTYPE
+          CONFIG_VETH
+          CONFIG_TUN
+          CONFIG_OVERLAY_FS
+          CONFIG_SECCOMP
+          CONFIG_SECCOMP_FILTER
+          "
+
+          echo "===== Container-related kernel options ====="
+          for option in $OPTIONS; do
+            if grep -qx "${option}=y" "$CONFIG"; then
+              echo "[OK] $option=y"
+            else
+              echo "[MISSING/NOT BUILT-IN] $option"
+            fi
+          done
+
+          echo
+          echo "Full resolved config saved as out/.config"
+
+      - name: Build kernel image and device trees
+        run: |
+          set -e
+          make -j"$(nproc)" \
+            O=out \
+            ARCH=arm64 \
+            LLVM=1 \
+            Image.gz dtbs
+
+      - name: Check build output
+        run: |
+          set -e
+          IMAGE="out/arch/arm64/boot/Image.gz"
+
+          if [ ! -f "$IMAGE" ]; then
+            echo "::error::Kernel image was not produced"
+            exit 1
+          fi
+
+          echo "Kernel image:"
+          ls -lh "$IMAGE"
+
+          echo "DTB files:"
+          find out/arch/arm64/boot/dts -type f -name '*.dtb' -print || true
+
+      - name: Prepare artifacts
+        if: always()
+        run: |
+          mkdir -p artifacts
+          cp out/.config artifacts/kernel.config 2>/dev/null || true
+          cp out/arch/arm64/boot/Image.gz artifacts/ 2>/dev/null || true
+          cp out/arch/arm64/boot/Image artifacts/ 2>/dev/null || true
+          find out/arch/arm64/boot/dts -type f -name '*.dtb' \
+            -exec cp --parents {} artifacts/ \; 2>/dev/null || true
+
+      - name: Upload build artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mi10TPro-SM8250-kernel
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
