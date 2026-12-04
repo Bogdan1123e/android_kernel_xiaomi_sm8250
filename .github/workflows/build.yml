@@ -104,7 +104,23 @@ jobs:
 
           echo
           echo "Full resolved config saved as out/.config"
+      - name: Diagnose PS5169 symbol
+        run: |
+          echo "===== FUNCTION REFERENCES ====="
+          grep -Rnw \
+            --include='*.c' \
+            --include='*.h' \
+            drivers include \
+            -e 'ps5169_cfg_usb' || true
 
+          echo "===== PS5169 CONFIG OPTIONS ====="
+          grep -i 'PS5169' out/.config || true
+
+          echo "===== PS5169 KCONFIG ====="
+          grep -Rni 'PS5169' \
+            --include='Kconfig' \
+            --include='Makefile' \
+            drivers || true
       - name: Build kernel
         run: |
           set -e
