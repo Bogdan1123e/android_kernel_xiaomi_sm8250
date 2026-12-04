@@ -101,7 +101,7 @@ jobs:
 
           # Включаем опции Docker/Pterodactyl поверх defconfig и фрагментов.
           # Опции, которых нет в этой ветке ядра, olddefconfig отбросит,
-          # это покажет следующий шаг.
+          # это покажет шаг проверки.
           ./scripts/config --file out/.config \
             -e NAMESPACES \
             -e UTS_NS \
@@ -111,6 +111,7 @@ jobs:
             -e USER_NS \
             -e CGROUP_DEVICE \
             -e CGROUP_PIDS \
+            -e CFS_BANDWIDTH \
             -e BRIDGE_NETFILTER \
             -e NETFILTER_XTABLES \
             -e NF_NAT \
@@ -139,8 +140,11 @@ jobs:
           CONFIG_CGROUP_PIDS
           CONFIG_CGROUP_CPUACCT
           CONFIG_CGROUP_SCHED
+          CONFIG_FAIR_GROUP_SCHED
+          CONFIG_CFS_BANDWIDTH
           CONFIG_CPUSETS
           CONFIG_MEMCG
+          CONFIG_MEMCG_SWAP
           CONFIG_BLK_CGROUP
           CONFIG_BRIDGE
           CONFIG_BRIDGE_NETFILTER
@@ -148,10 +152,10 @@ jobs:
           CONFIG_NETFILTER_XTABLES
           CONFIG_NF_CONNTRACK
           CONFIG_NF_NAT
-          CONFIG_NETFILTER_XT_TARGET_MASQUERADE
           CONFIG_NETFILTER_XT_MATCH_ADDRTYPE
           CONFIG_IP_NF_IPTABLES
           CONFIG_IP_NF_NAT
+          CONFIG_IP_NF_TARGET_MASQUERADE
           CONFIG_VETH
           CONFIG_TUN
           CONFIG_OVERLAY_FS
@@ -159,7 +163,7 @@ jobs:
           CONFIG_SECCOMP_FILTER
           CONFIG_SYSVIPC
           CONFIG_POSIX_MQUEUE
-          CONFIG_DEVPTS_MULTIPLE_INSTANCES
+          CONFIG_FS_POSIX_ACL
           "
 
           echo "===== Container-related kernel options ====="
@@ -173,6 +177,21 @@ jobs:
 
           echo
           echo "Full resolved config saved as out/.config"
+
+      - name: Require container options
+        run: |
+          set -e
+          CONFIG="out/.config"
+          FAIL=0
+
+          for option in CONFIG_PID_NS CONFIG_USER_NS CONFIG_CFS_BANDWIDTH CONFIG_PS5169; do
+            if ! grep -qx "${option}=y" "$CONFIG"; then
+              echo "::error::${option} is not enabled in out/.config"
+              FAIL=1
+            fi
+          done
+
+          exit $FAIL
 
       - name: Inspect USB PS5169 dependencies
         run: |
@@ -193,10 +212,6 @@ jobs:
           if [ -n "$LINE" ]; then
             sed -n "$((LINE - 5)),$((LINE + 30))p" drivers/usb/pd/ps5169.c
           fi
-
-          echo "========== GLOBAL POINTERS IN ps5169.c =========="
-          grep -n -E '^static .*\*[a-z_0-9]+;|^static struct ps5169_info' \
-            drivers/usb/pd/ps5169.c || true
 
       - name: Build kernel
         run: |
@@ -225,27 +240,3 @@ jobs:
           fi
 
           echo "Kernel image:"
-          ls -lh "$IMAGE"
-
-          echo "DTB files:"
-          find out/arch/arm64/boot/dts -type f -name '*.dtb' -print || true
-
-      - name: Prepare artifacts
-        if: always()
-        run: |
-          mkdir -p artifacts
-          cp build.log artifacts/ 2>/dev/null || true
-          cp out/.config artifacts/kernel.config 2>/dev/null || true
-          cp out/arch/arm64/boot/Image.gz artifacts/ 2>/dev/null || true
-          cp out/arch/arm64/boot/Image artifacts/ 2>/dev/null || true
-          find out/arch/arm64/boot/dts -type f -name '*.dtb' \
-            -exec cp --parents {} artifacts/ \; 2>/dev/null || true
-
-      - name: Upload build artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Mi10TPro-SM8250-kernel
-          path: artifacts/
-          if-no-files-found: warn
-          retention-days: 14
