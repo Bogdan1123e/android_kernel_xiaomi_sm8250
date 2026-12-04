@@ -40,7 +40,7 @@ jobs:
       - name: Check defconfig
         run: |
           set -e
-          DEFCONFIG="arch/arm64/configs/vendor/kona_perf_defconfig"
+          DEFCONFIG="arch/arm64/configs/vendor/kona-perf_defconfig"
 
           if [ ! -f "$DEFCONFIG" ]; then
             echo "::error::Defconfig not found: $DEFCONFIG"
