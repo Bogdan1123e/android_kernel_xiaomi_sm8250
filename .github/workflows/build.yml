@@ -63,21 +63,43 @@ jobs:
           set -e
 
           DEFCONFIG="vendor/kona-perf_defconfig"
+          FRAGMENTS="vendor/xiaomi/sm8250-common.config"
+
+          echo "===== Available Xiaomi config fragments ====="
+          ls -la arch/arm64/configs/vendor/xiaomi/
+
+          # Фрагмент для apollo, если он есть в этой ветке
+          for f in arch/arm64/configs/vendor/xiaomi/apollo*.config; do
+            if [ -f "$f" ]; then
+              FRAGMENTS="$FRAGMENTS vendor/xiaomi/$(basename "$f")"
+            fi
+          done
+
+          echo "===== Using fragments: $FRAGMENTS ====="
 
           test -f "arch/arm64/configs/$DEFCONFIG"
+          for f in $FRAGMENTS; do
+            test -f "arch/arm64/configs/$f"
+          done
 
-          make O=out ARCH=arm64 LLVM=1 "$DEFCONFIG"
+          make O=out ARCH=arm64 LLVM=1 "$DEFCONFIG" $FRAGMENTS
           make O=out ARCH=arm64 LLVM=1 olddefconfig
 
           echo "===== CONFIGURATION GENERATED ====="
-          grep -E 'CONFIG_(PID_NS|NET_NS|USER_NS|CGROUP_DEVICE|CGROUP_PIDS)=' out/.config || true
+          grep -E 'CONFIG_(PID_NS|NET_NS|USER_NS|CGROUP_DEVICE|CGROUP_PIDS|PS5169)=' out/.config || true
+
+      - name: Require PS5169
+        run: |
+          grep -qx 'CONFIG_PS5169=y' out/.config || {
+            echo "::error::CONFIG_PS5169 is not enabled; dwc3-msm.c will not link"
+            exit 1
+          }
 
       - name: Apply container options
         run: |
           set -e
 
-          # Включаем опции Docker/Pterodactyl поверх defconfig.
-          # Если опции уже есть в defconfig, ничего не меняется.
+          # Включаем опции Docker/Pterodactyl поверх defconfig и фрагментов.
           # Опции, которых нет в этой ветке ядра, olddefconfig отбросит,
           # это покажет следующий шаг.
           ./scripts/config --file out/.config \
@@ -160,30 +182,21 @@ jobs:
           echo "========== ALL REFERENCES TO FUNCTION =========="
           git grep -n -w "ps5169_cfg_usb" || true
 
-          echo "========== FUNCTION DEFINITION =========="
-          git grep -n -E 'ps5169_cfg_usb[[:space:]]*\(' || true
-
-          echo "========== PS5169 SOURCES =========="
-          find . -path ./out -prune -o \( -iname '*ps5169*' -o -iname '*ps516*' \) -print
-
-          echo "========== KCONFIG / MAKEFILE =========="
-          git grep -in 'PS5169' -- '*Kconfig*' '*Makefile*' || true
-
-          echo "========== HEADERS =========="
-          git grep -n -i 'ps5169' -- 'include/*' '*.h' || true
-
           echo "========== DTS / DTSI =========="
           git grep -n -i 'ps5169' -- '*.dts' '*.dtsi' || true
 
           echo "========== USB CONFIG IN out/.config =========="
           grep -iE 'PS5169|TYPEC|I2C|USB_DWC3|USB_MSM' out/.config || true
 
-          echo "========== CALL CONTEXT IN dwc3-msm.c =========="
-          grep -n -B 10 -A 10 'ps5169_cfg_usb' \
-            drivers/usb/dwc3/dwc3-msm.c || true
+          echo "========== ps5169_cfg_usb BODY =========="
+          LINE="$(grep -n 'void ps5169_cfg_usb' drivers/usb/pd/ps5169.c | head -1 | cut -d: -f1)"
+          if [ -n "$LINE" ]; then
+            sed -n "$((LINE - 5)),$((LINE + 30))p" drivers/usb/pd/ps5169.c
+          fi
 
-          echo "========== FILE HISTORY =========="
-          git log --oneline -8 -- drivers/usb/dwc3/dwc3-msm.c || true
+          echo "========== GLOBAL POINTERS IN ps5169.c =========="
+          grep -n -E '^static .*\*[a-z_0-9]+;|^static struct ps5169_info' \
+            drivers/usb/pd/ps5169.c || true
 
       - name: Build kernel
         run: |
