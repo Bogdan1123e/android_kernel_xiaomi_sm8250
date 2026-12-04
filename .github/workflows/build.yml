@@ -240,3 +240,27 @@ jobs:
           fi
 
           echo "Kernel image:"
+          ls -lh "$IMAGE"
+
+          echo "DTB files:"
+          find out/arch/arm64/boot/dts -type f -name '*.dtb' -print || true
+
+      - name: Prepare artifacts
+        if: always()
+        run: |
+          mkdir -p artifacts
+          cp build.log artifacts/ 2>/dev/null || true
+          cp out/.config artifacts/kernel.config 2>/dev/null || true
+          cp out/arch/arm64/boot/Image.gz artifacts/ 2>/dev/null || true
+          cp out/arch/arm64/boot/Image artifacts/ 2>/dev/null || true
+          find out/arch/arm64/boot/dts -type f -name '*.dtb' \
+            -exec cp --parents {} artifacts/ \; 2>/dev/null || true
+
+      - name: Upload build artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mi10TPro-SM8250-kernel
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
