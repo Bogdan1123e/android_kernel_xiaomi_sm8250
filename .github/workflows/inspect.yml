@@ -1,0 +1,87 @@
+name: Inspect PS5169
+
+on:
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: "Репозиторий с исходниками ядра"
+        required: true
+        default: "LineageOS/android_kernel_xiaomi_sm8250"
+      ref:
+        description: "Ветка или тег"
+        required: true
+        default: "lineage-23.2"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    name: Inspect PS5169
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repository }}
+          ref: ${{ inputs.ref }}
+          fetch-depth: 1
+
+      - name: Install minimal dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex libssl-dev libelf-dev lld llvm clang
+
+      - name: Generate config
+        run: |
+          set -e
+          make O=out ARCH=arm64 LLVM=1 vendor/kona-perf_defconfig
+          make O=out ARCH=arm64 LLVM=1 olddefconfig
+
+      - name: Inspect PS5169
+        run: |
+          echo "===== COMMIT ====="
+          git log -1 --oneline
+
+          echo "===== drivers/usb/pd/ ====="
+          ls -la drivers/usb/pd/
+
+          echo "===== drivers/usb/pd/Makefile ====="
+          cat drivers/usb/pd/Makefile
+
+          echo "===== drivers/usb/pd/Kconfig ====="
+          cat drivers/usb/pd/Kconfig || true
+
+          echo "===== как pd подключён в drivers/usb ====="
+          grep -n -i 'pd' drivers/usb/Makefile drivers/usb/Kconfig || true
+
+          echo "===== PS5169 в Kconfig / Makefile / defconfig ====="
+          git grep -n -i 'ps5169' -- '*Kconfig*' '*Makefile*' 'arch/arm64/configs/*' || true
+
+          echo "===== ps5169.h ====="
+          cat drivers/usb/pd/ps5169.h
+
+          echo "===== ps5169.c: начало ====="
+          sed -n 1,45p drivers/usb/pd/ps5169.c
+
+          echo "===== ps5169.c: вокруг ps5169_cfg_usb ====="
+          sed -n 225,275p drivers/usb/pd/ps5169.c
+
+          echo "===== ps5169.c: регистрация драйвера и CONFIG_ ====="
+          grep -n -E 'compatible|i2c_add_driver|module_i2c_driver|module_init|MODULE_|CONFIG_' drivers/usb/pd/ps5169.c || true
+
+          echo "===== dwc3-msm.c: все упоминания ====="
+          grep -n -i 'ps5169' drivers/usb/dwc3/dwc3-msm.c || true
+
+          echo "===== dwc3-msm.c: вокруг 4517 ====="
+          sed -n 4500,4525p drivers/usb/dwc3/dwc3-msm.c
+
+          echo "===== dwc3-msm.c: вокруг 4640 ====="
+          sed -n 4628,4645p drivers/usb/dwc3/dwc3-msm.c
+
+          echo "===== out/.config ====="
+          grep -n -E 'USB_PD|PDPHY|PS5169|USB_DWC3_MSM|CONFIG_I2C=' out/.config || true
+
+          echo "===== DTS ====="
+          git grep -n -i 'ps5169' -- '*.dts' '*.dtsi' | head -30 || true
