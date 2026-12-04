@@ -33,11 +33,42 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison flex libssl-dev libelf-dev lld llvm clang
 
-      - name: Generate config
+      - name: Generate kernel configuration
         run: |
           set -e
-          make O=out ARCH=arm64 LLVM=1 vendor/kona-perf_defconfig
+
+          DEFCONFIG="vendor/kona-perf_defconfig"
+          FRAGMENTS="vendor/xiaomi/sm8250-common.config"
+
+          echo "===== Available Xiaomi config fragments ====="
+          ls -la arch/arm64/configs/vendor/xiaomi/
+
+          # Фрагмент для apollo, если он есть в этой ветке
+          for f in arch/arm64/configs/vendor/xiaomi/apollo*.config; do
+            if [ -f "$f" ]; then
+              FRAGMENTS="$FRAGMENTS vendor/xiaomi/$(basename "$f")"
+            fi
+          done
+
+          echo "===== Using fragments: $FRAGMENTS ====="
+
+          test -f "arch/arm64/configs/$DEFCONFIG"
+          for f in $FRAGMENTS; do
+            test -f "arch/arm64/configs/$f"
+          done
+
+          make O=out ARCH=arm64 LLVM=1 "$DEFCONFIG" $FRAGMENTS
           make O=out ARCH=arm64 LLVM=1 olddefconfig
+
+          echo "===== CONFIGURATION GENERATED ====="
+          grep -E 'CONFIG_(PID_NS|NET_NS|USER_NS|CGROUP_DEVICE|CGROUP_PIDS|PS5169)=' out/.config || true
+
+      - name: Require PS5169
+        run: |
+          grep -qx 'CONFIG_PS5169=y' out/.config || {
+            echo "::error::CONFIG_PS5169 is not enabled; dwc3-msm.c will not link"
+            exit 1
+          }
 
       - name: Inspect PS5169
         run: |
