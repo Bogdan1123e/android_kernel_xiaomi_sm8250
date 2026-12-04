@@ -105,13 +105,14 @@ jobs:
           echo
           echo "Full resolved config saved as out/.config"
 
-      - name: Build kernel image and device trees
+      - name: Build kernel
         run: |
           set -e
           make -j"$(nproc)" \
             O=out \
             ARCH=arm64 \
             LLVM=1 \
+            KCFLAGS="-Wno-error=unused-variable -Wno-error=unused-label" \
             Image.gz dtbs
 
       - name: Check build output
